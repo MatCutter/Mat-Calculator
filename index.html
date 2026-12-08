@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mat border calculator</title>
+<style>
+:root{--bg:#e9e5dc;--board:#faf8f3;--ink:#23302b;--muted:#5d6a63;--cut:#fffdf8;--line:#b9b3a4;--accent:#1f5c4a;--err:#a23a2a;--photo:#c9d3cc;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#1b211e;--board:#262e2a;--ink:#ece8dc;--muted:#a3ada6;--cut:#323b36;--line:#4a554f;--accent:#7cc9ae;--err:#e68a78;--photo:#3d4a43}}
+:root[data-theme="dark"]{--bg:#1b211e;--board:#262e2a;--ink:#ece8dc;--muted:#a3ada6;--cut:#323b36;--line:#4a554f;--accent:#7cc9ae;--err:#e68a78;--photo:#3d4a43}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*,*::before,*::after{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 Georgia,"Iowan Old Style",serif}
+main{max-width:30rem;margin:0 auto;padding:1.25rem 1rem 2rem}
+h1{font-size:1.6rem;line-height:1.2;margin:.5rem 0 .25rem}
+p.lead{margin:0 0 1.25rem;color:var(--muted);font-size:.95rem}
+.row{background:var(--board);border:1px solid var(--line);border-radius:3px;padding:1rem;margin-bottom:1rem}
+.row h2{font-size:1rem;margin:0 0 .75rem}
+.fields{display:grid;grid-template-columns:1fr 1fr;gap:.75rem}
+.fields .wide{grid-column:1/-1}
+label{display:block;font-size:.85rem;color:var(--muted);margin-bottom:.25rem}
+input{width:100%;font:inherit;font-size:1.1rem;padding:.6rem;border:1px solid var(--line);border-radius:2px;background:var(--cut);color:var(--ink)}
+input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.out{margin-top:.9rem}
+.line{display:flex;align-items:baseline;gap:.6rem;flex-wrap:wrap;margin-bottom:.3rem}
+.name{min-width:3.6rem;color:var(--muted);font-size:.9rem}
+.frac{font-size:1.6rem;font-weight:bold;color:var(--accent)}
+.dec{color:var(--muted);font-size:.9rem}
+.note{font-size:.85rem;color:var(--muted)}
+.err{color:var(--err);font-size:.9rem}
+.mock{margin:0 0 1rem;background:var(--board);border:1px solid var(--line);border-radius:3px;padding:1rem;text-align:center}
+.mock svg{display:block;margin:0 auto;max-width:100%;height:auto}
+.mock p{margin:.6rem 0 0;font-size:.85rem;color:var(--muted)}
+details{font-size:.88rem;color:var(--muted)}
+summary{cursor:pointer}
+</style>
+</head>
+<body>
+<main>
+<h1>Mat border calculator</h1>
+<p class="lead">Enter the outside size of the mat and the opening size. Fractions like 3 7/8 or decimals both work.</p>
+
+<section class="mock" aria-live="polite">
+<div id="mock"></div>
+<p id="mockcap"></p>
+</section>
+
+<section class="row">
+<h2>Width</h2>
+<div class="fields">
+<div><label for="wo">Outside (inches)</label><input id="wo" inputmode="text" autocomplete="off" value="8.5"></div>
+<div><label for="wi">Opening (inches)</label><input id="wi" inputmode="text" autocomplete="off" value="3 7/8"></div>
+</div>
+<div class="out" id="wout"></div>
+</section>
+
+<section class="row">
+<h2>Height</h2>
+<div class="fields">
+<div><label for="ho">Outside (inches)</label><input id="ho" inputmode="text" autocomplete="off" placeholder="e.g. 11"></div>
+<div><label for="hi">Opening (inches)</label><input id="hi" inputmode="text" autocomplete="off" placeholder="e.g. 5 1/2"></div>
+<div class="wide"><label for="ex">Extra width at the bottom (inches, optional)</label><input id="ex" inputmode="text" autocomplete="off" placeholder="e.g. 1/4"></div>
+</div>
+<div class="out" id="hout"></div>
+</section>
+
+<details>
+<summary>How it works</summary>
+<p>Side border = (outside width − opening width) ÷ 2. For height, the total border is outside − opening. The extra amount goes to the bottom: top = (total − extra) ÷ 2, bottom = top + extra. Fractions are shown to the nearest 1/64 inch, plus the nearest 1/16 inch mark for tape-measure use.</p>
+</details>
+</main>
+<script>
+(function(){
+function parse(s){
+  s=(s||"").trim().replace(/[”"]|in(ches)?$/gi,"").trim();
+  if(!s) return null;
+  var m;
+  if((m=s.match(/^(\d+)[\s-]+(\d+)\/(\d+)$/))) return +m[1]+ +m[2]/+m[3];
+  if((m=s.match(/^(\d+)\/(\d+)$/))) return +m[1]/+m[2];
+  if(/^\d*\.?\d+$/.test(s)) return parseFloat(s);
+  return NaN;
+}
+function gcd(a,b){return b?gcd(b,a%b):a}
+function toFrac(x,den){
+  var n=Math.round(x*den), whole=Math.floor(n/den), r=n%den;
+  if(r===0) return String(whole);
+  var g=gcd(r,den), f=(r/g)+"/"+(den/g);
+  return whole>0? whole+" "+f : f;
+}
+function dec(x){return Math.round(x*10000)/10000}
+function line(name,x){
+  var h='<div class="line"><span class="name">'+name+'</span><span class="frac">'+toFrac(x,64)+'"</span><span class="dec">'+dec(x)+' in</span>';
+  var n16=toFrac(x,16);
+  if(n16!==toFrac(x,64)) h+='<span class="note">nearest 1/16: '+n16+'"</span>';
+  return h+'</div>';
+}
+function get(id){return parse(document.getElementById(id).value)}
+function bad(v){return v!==null&&isNaN(v)}
+var ERR_NUM='<span class="err">Enter a number like 8.5 or 3 7/8.</span>';
+var W=null,H=null;
+
+function doWidth(){
+  var o=get("wo"),i=get("wi"),out=document.getElementById("wout");
+  W=null;out.innerHTML="";
+  if(o===null||i===null) return;
+  if(bad(o)||bad(i)){out.innerHTML=ERR_NUM;return}
+  var d=(o-i)/2;
+  if(d<0){out.innerHTML='<span class="err">The opening is wider than the mat.</span>';return}
+  out.innerHTML=line("Each side",d);
+  W={o:o,i:i,side:d};
+}
+function doHeight(){
+  var o=get("ho"),i=get("hi"),e=get("ex"),out=document.getElementById("hout");
+  H=null;out.innerHTML="";
+  if(o===null||i===null) return;
+  if(bad(o)||bad(i)||bad(e)){out.innerHTML=ERR_NUM;return}
+  var extra=e===null?0:e, total=o-i;
+  if(total<0){out.innerHTML='<span class="err">The opening is taller than the mat.</span>';return}
+  if(extra>total){out.innerHTML='<span class="err">The extra amount is larger than the total border ('+dec(total)+' in).</span>';return}
+  var top=(total-extra)/2, bottom=top+extra;
+  out.innerHTML=line("Top",top)+line("Bottom",bottom);
+  H={o:o,i:i,top:top,bottom:bottom};
+}
+function mock(){
+  var m=document.getElementById("mock"),c=document.getElementById("mockcap");
+  if(!W||!H){
+    m.innerHTML="";
+    c.textContent="Enter width and height to see a to-scale mockup.";
+    return;
+  }
+  var box=280,s=Math.min(box/W.o,box/H.o),pad=6;
+  var ow=W.o*s,oh=H.o*s,iw=W.i*s,ih=H.i*s,x=W.side*s,y=H.top*s;
+  var svg='<svg xmlns="http://www.w3.org/2000/svg" width="'+(ow+pad*2)+'" height="'+(oh+pad*2)+'" viewBox="0 0 '+(ow+pad*2)+' '+(oh+pad*2)+'" role="img" aria-label="Mat drawn to scale">'
+   +'<g transform="translate('+pad+','+pad+')">'
+   +'<rect width="'+ow+'" height="'+oh+'" fill="var(--board)" stroke="var(--line)" stroke-width="1.5"/>'
+   +'<rect x="'+x+'" y="'+y+'" width="'+iw+'" height="'+ih+'" fill="var(--photo)" stroke="var(--cut)" stroke-width="2"/>'
+   +'<rect x="'+x+'" y="'+y+'" width="'+iw+'" height="'+ih+'" fill="none" stroke="var(--line)" stroke-width="1"/>';
+  var f='font-size="11" fill="var(--accent)" font-family="Georgia,serif" text-anchor="middle"';
+  if(x>=34) svg+='<text x="'+(x/2)+'" y="'+(y+ih/2+4)+'" '+f+'>'+toFrac(W.side,16)+'</text><text x="'+(ow-x/2)+'" y="'+(y+ih/2+4)+'" '+f+'>'+toFrac(W.side,16)+'</text>';
+  if(y>=16) svg+='<text x="'+(ow/2)+'" y="'+(y/2+4)+'" '+f+'>'+toFrac(H.top,16)+'</text>';
+  var bh=oh-y-ih;
+  if(bh>=16) svg+='<text x="'+(ow/2)+'" y="'+(y+ih+bh/2+4)+'" '+f+'>'+toFrac(H.bottom,16)+'</text>';
+  svg+='</g></svg>';
+  m.innerHTML=svg;
+  c.textContent='Drawn to scale: '+dec(W.o)+' × '+dec(H.o)+' in mat, '+dec(W.i)+' × '+dec(H.i)+' in opening. Labels are rounded to 1/16 in.';
+}
+function run(){doWidth();doHeight();mock()}
+["wo","wi","ho","hi","ex"].forEach(function(id){document.getElementById(id).addEventListener("input",run)});
+run();
+})();
+</script>
+</body>
+</html>
