@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mat and frame planner</title>
+<style>
+:root{--bg:#e9e5dc;--board:#faf8f3;--ink:#23302b;--muted:#5d6a63;--cut:#fffdf8;--line:#b9b3a4;--accent:#1f5c4a;--err:#a23a2a;--photo:#c9d3cc;--sel:#e1ebe4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#1b211e;--board:#262e2a;--ink:#ece8dc;--muted:#a3ada6;--cut:#323b36;--line:#4a554f;--accent:#7cc9ae;--err:#e68a78;--photo:#3d4a43;--sel:#2f3d36}}
+:root[data-theme="dark"]{--bg:#1b211e;--board:#262e2a;--ink:#ece8dc;--muted:#a3ada6;--cut:#323b36;--line:#4a554f;--accent:#7cc9ae;--err:#e68a78;--photo:#3d4a43;--sel:#2f3d36}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*,*::before,*::after{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 Georgia,"Iowan Old Style",serif}
+main{max-width:30rem;margin:0 auto;padding:1.25rem 1rem 2rem}
+h1{font-size:1.6rem;line-height:1.2;margin:.5rem 0 .25rem}
+p.lead{margin:0 0 1.25rem;color:var(--muted);font-size:.95rem}
+.row{background:var(--board);border:1px solid var(--line);border-radius:3px;padding:1rem;margin-bottom:1rem}
+.row h2{font-size:1rem;margin:0 0 .75rem}
+.row h2.sub{margin-top:1.1rem}
+.fields{display:grid;grid-template-columns:1fr 1fr;gap:.75rem}
+.fields .wide{grid-column:1/-1}
+label{display:block;font-size:.85rem;color:var(--muted);margin-bottom:.25rem}
+input{width:100%;font:inherit;font-size:1.1rem;padding:.6rem;border:1px solid var(--line);border-radius:2px;background:var(--cut);color:var(--ink)}
+input:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.err{color:var(--err);font-size:.9rem;margin:.6rem 0 0}
+.mock{margin:0 0 1rem;background:var(--board);border:1px solid var(--line);border-radius:3px;padding:1rem;text-align:center}
+.mock svg{display:block;margin:0 auto;max-width:100%;height:auto}
+.mock p{margin:.6rem 0 0;font-size:.85rem;color:var(--muted)}
+.mock .cut{color:var(--ink);font-size:.95rem}
+.list{display:grid;gap:.5rem}
+.opt{font:inherit;text-align:left;background:var(--cut);color:var(--ink);border:1px solid var(--line);border-radius:3px;padding:.6rem .75rem;cursor:pointer;width:100%}
+.opt[aria-pressed="true"]{background:var(--sel);border-color:var(--accent)}
+.opt b{font-size:1.2rem;color:var(--accent)}
+.opt span{display:block;font-size:.85rem;color:var(--muted)}
+.tag{display:inline-block;font-size:.75rem;border:1px solid var(--accent);color:var(--accent);border-radius:2px;padding:0 .35rem;margin-left:.4rem;vertical-align:middle}
+details{font-size:.88rem;color:var(--muted)}
+summary{cursor:pointer}
+</style>
+</head>
+<body>
+<main>
+<h1>Mat and frame planner</h1>
+<p class="lead">Enter the picture area you want to show. The planner suggests standard frames and works out the mat borders for each. Fractions like 3 7/8 or decimals both work.</p>
+
+<section class="row">
+<h2>Opening (the part of the picture that shows)</h2>
+<div class="fields">
+<div><label for="w">Width (inches)</label><input id="w" inputmode="text" autocomplete="off" value="3 7/8"></div>
+<div><label for="h">Height (inches)</label><input id="h" inputmode="text" autocomplete="off" value="5 1/2"></div>
+</div>
+</section>
+
+<section class="row">
+<h2>Options</h2>
+<div class="fields">
+<div><label for="mn">Smallest border you'll accept</label><input id="mn" inputmode="text" autocomplete="off" value="1"></div>
+<div><label for="ex">Extra at the bottom (optional)</label><input id="ex" inputmode="text" autocomplete="off" placeholder="e.g. 1/4"></div>
+</div>
+</section>
+<div id="msg"></div>
+
+<section class="mock" aria-live="polite">
+<div id="mock"></div>
+<p class="cut" id="cut"></p>
+<p id="cap"></p>
+</section>
+
+<section class="row">
+<h2>Frame</h2>
+<div class="fields">
+<div><label for="cw">Your own mat width</label><input id="cw" inputmode="text" autocomplete="off" placeholder="e.g. 8.5"></div>
+<div><label for="ch">Your own mat height</label><input id="ch" inputmode="text" autocomplete="off" placeholder="e.g. 11"></div>
+</div>
+<h2 class="sub">Suggested standard frames</h2>
+<div class="list" id="list"></div>
+</section>
+
+<details>
+<summary>How it works</summary>
+<p>For each standard frame size at least as big as your opening, the side border is (frame width − opening width) ÷ 2. The total top-and-bottom border is frame height − opening height. Any extra amount goes to the bottom: top = (total − extra) ÷ 2, bottom = top + extra. Frames are listed smallest first, and only if every border is at least your minimum. The mat is cut to the frame size. Fractions are rounded to 1/16 inch, and ≈ marks a value that isn't exact.</p>
+</details>
+</main>
+<script>
+(function(){
+function parse(s){
+  s=(s||"").trim().replace(/[”"]|in(ches)?$/gi,"").trim();
+  if(!s) return null;
+  var m;
+  if((m=s.match(/^(\d+)[\s-]+(\d+)\/(\d+)$/))) return +m[1]+ +m[2]/+m[3];
+  if((m=s.match(/^(\d+)\/(\d+)$/))) return +m[1]/+m[2];
+  if(/^\d*\.?\d+$/.test(s)) return parseFloat(s);
+  return NaN;
+}
+function gcd(a,b){return b?gcd(b,a%b):a}
+function toFrac(x,den){
+  var n=Math.round(x*den), whole=Math.floor(n/den), r=n%den;
+  if(r===0) return String(whole);
+  var g=gcd(r,den), f=(r/g)+"/"+(den/g);
+  return whole>0? whole+" "+f : f;
+}
+function dec(x){return Math.round(x*100)/100}
+function fr(x){return (Math.abs(x*16-Math.round(x*16))>1e-6?"≈":"")+toFrac(x,16)}
+function $(id){return document.getElementById(id)}
+function get(id){return parse($(id).value)}
+function bad(v){return v!==null&&isNaN(v)}
+
+var SIZES=[[3.5,5],[4,4],[4,6],[5,5],[5,7],[6,8],[8,8],[8,10],[8,12],[8.27,11.69,"A4"],[8.5,11],[9,12],[10,10],[10,13],[10,14],[11,14],[11,17],[11.69,16.54,"A3"],[12,12],[12,16],[12,18],[13,19],[14,18],[16,16],[16,20],[18,18],[18,24],[20,20],[20,24],[20,30],[22,28],[24,30],[24,36],[27,40],[30,40],[36,48]];
+var sel=0,P=null,items=[];
+
+function borders(fw,fh){
+  var side=(fw-P.w)/2,total=fh-P.h,top=(total-P.ex)/2;
+  return {side:side,top:top,bottom:top+P.ex};
+}
+function ok(b){return b.side>=P.mn-1e-9&&b.top>=P.mn-1e-9}
+function compute(){
+  var w=get("w"),h=get("h"),ex=get("ex"),mn=get("mn"),cw=get("cw"),ch=get("ch"),msg=$("msg");
+  msg.innerHTML="";items=[];P=null;
+  if(w===null||h===null) return;
+  if(bad(w)||bad(h)||bad(ex)||bad(mn)||bad(cw)||bad(ch)||w<=0||h<=0){msg.innerHTML='<p class="err">Enter numbers like 8.5 or 3 7/8.</p>';return}
+  P={w:w,h:h,ex:ex===null?0:ex,mn:mn===null?0:mn};
+  var land=w>=h;
+  if(cw!==null&&ch!==null){
+    var b=borders(cw,ch);
+    if(b.side<0||b.top<0){msg.innerHTML='<p class="err">Your mat size is too small for that opening and extra amount.</p>'}
+    else items.push({fw:cw,fh:ch,b:b,custom:true});
+  }
+  var list=[];
+  SIZES.forEach(function(s){
+    var c=Math.min(s[0],s[1]),d=Math.max(s[0],s[1]);
+    var fw=land?d:c,fh=land?c:d,b=borders(fw,fh);
+    if(ok(b)) list.push({fw:fw,fh:fh,b:b,label:s[2],area:fw*fh});
+  });
+  list.sort(function(a,b){return a.area-b.area});
+  items=items.concat(list.slice(0,6));
+  if(sel>=items.length) sel=0;
+}
+function render(){
+  var list=$("list"),mock=$("mock"),cap=$("cap"),cut=$("cut");
+  list.innerHTML="";cut.textContent="";
+  if(!P){mock.innerHTML="";cap.textContent="Enter the opening width and height.";return}
+  if(!items.length){
+    mock.innerHTML="";cap.textContent="";
+    list.innerHTML='<p class="err">No standard frame leaves borders of at least '+fr(P.mn)+'". Try a smaller minimum border or a custom mat size.</p>';
+    return;
+  }
+  items.forEach(function(it,i){
+    var btn=document.createElement("button");
+    btn.className="opt";btn.type="button";btn.setAttribute("aria-pressed",i===sel?"true":"false");
+    var t=dec(it.fw)+" × "+dec(it.fh)+(it.label?" ("+it.label+")":"");
+    var tag=it.custom?'<span class="tag">Your size</span>':"";
+    btn.innerHTML="<b>"+t+"</b>"+tag+"<span>Sides "+fr(it.b.side)+'" · top '+fr(it.b.top)+'" · bottom '+fr(it.b.bottom)+'"</span>';
+    btn.addEventListener("click",function(){sel=i;render();mock.scrollIntoView({behavior:"smooth",block:"nearest"})});
+    list.appendChild(btn);
+  });
+  var it=items[sel],b=it.b,box=290,s=Math.min(box/it.fw,box/it.fh),pad=6;
+  var fw=it.fw*s,fh=it.fh*s,iw=P.w*s,ih=P.h*s,x=b.side*s,y=b.top*s,by=fh-y-ih;
+  var f='font-size="11" font-weight="bold" fill="var(--accent)" font-family="Georgia,serif" text-anchor="middle"';
+  var svg='<svg xmlns="http://www.w3.org/2000/svg" width="'+(fw+pad*2)+'" height="'+(fh+pad*2)+'" role="img" aria-label="Mat and frame drawn to scale"><g transform="translate('+pad+','+pad+')">'
+   +'<rect width="'+fw+'" height="'+fh+'" fill="var(--board)" stroke="var(--accent)" stroke-width="3"/>'
+   +'<rect x="'+x+'" y="'+y+'" width="'+iw+'" height="'+ih+'" fill="var(--photo)" stroke="var(--cut)" stroke-width="2"/>'
+   +'<rect x="'+x+'" y="'+y+'" width="'+iw+'" height="'+ih+'" fill="none" stroke="var(--line)" stroke-width="1"/>';
+  var sl=fr(b.side),cy=y+ih/2;
+  if(x>=14){
+    svg+='<text transform="translate('+(x/2+4)+','+cy+') rotate(-90)" '+f+'>'+sl+'</text>'
+        +'<text transform="translate('+(fw-x/2+4)+','+cy+') rotate(-90)" '+f+'>'+sl+'</text>';
+  }
+  if(y>=14) svg+='<text x="'+(fw/2)+'" y="'+(y/2+4)+'" '+f+'>'+fr(b.top)+'</text>';
+  if(by>=14) svg+='<text x="'+(fw/2)+'" y="'+(y+ih+by/2+4)+'" '+f+'>'+fr(b.bottom)+'</text>';
+  svg+='</g></svg>';
+  mock.innerHTML=svg;
+  cut.textContent="Cut the mat to "+dec(it.fw)+" × "+dec(it.fh)+" in with a "+dec(P.w)+" × "+dec(P.h)+" in opening.";
+  cap.textContent="To scale. Borders in inches: sides "+fr(b.side)+", top "+fr(b.top)+", bottom "+fr(b.bottom)+".";
+}
+function run(){compute();render()}
+["w","h","ex","mn","cw","ch"].forEach(function(id){$(id).addEventListener("input",function(){sel=0;run()})});
+run();
+})();
+</script>
+</body>
+</html>
